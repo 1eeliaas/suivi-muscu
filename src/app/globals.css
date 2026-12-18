@@ -1,26 +1,105 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+:root {
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    background: #0a0a0a;
+    color: #ededed;
+  }
+
+  body {
+    font-family: var(--font-geist-sans), system-ui, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button {
+    cursor: pointer;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Settings button: expands to show "Réglages" */
+.xt {
+  gap: 0;
+  transition: padding 0.6s cubic-bezier(0.32, 0.72, 0, 1), gap 0.6s cubic-bezier(0.32, 0.72, 0, 1), background-color 0.3s;
+}
+.xt-l {
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  transition: max-width 0.6s cubic-bezier(0.32, 0.72, 0, 1) 0.1s, opacity 0.4s 0.1s;
+}
+.xt:hover,
+.xt:focus-visible,
+.xt:active {
+  padding: 0 16px;
+  gap: 8px;
+  background-color: #1c1c1c;
+}
+.xt:hover .xt-l,
+.xt:focus-visible .xt-l,
+.xt:active .xt-l {
+  max-width: 90px;
+  opacity: 1;
+}
+.gear {
+  flex: none;
+  width: 17px;
+  height: 22px;
+  background-color: #a8a8a8;
+  -webkit-mask: url(/gears.png) center / contain no-repeat;
+  mask: url(/gears.png) center / contain no-repeat;
+  transition: background-color 0.3s;
+}
+.xt:hover .gear,
+.xt:focus-visible .gear,
+.xt:active .gear {
+  background-color: #ededed;
+}
+
+/* Pulsing last point on charts */
+.pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 1.8s ease-out infinite;
+}
+@keyframes pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.35;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xt,
+  .xt-l,
+  .gear {
+    transition: none;
+  }
+  .pulse {
+    animation: none;
+  }
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238F8F8F' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
 }
