@@ -38,8 +38,8 @@ function act_(b) {
     case 'addMeal':
       append_('Repas', [toDate_(b.date), "'" + String(b.heure || ''), String(b.nom || 'Repas'), String(b.desc || ''), num_(b.kcal, 'kcal')]);
       return;
-    case 'setSteps':
-      upsert_('Steps', b.date, [num_(b.steps, 'steps'), String(b.source || 'Manuel')]);
+    case 'setSteps': // date optional: the iPhone Shortcut only sends the number of steps
+      upsert_('Steps', b.date || today_(), [Math.round(num_(b.steps, 'steps')), String(b.source || 'Santé')]);
       return;
     case 'setWeight':
       upsert_('Poids', b.date, [num_(b.kg, 'poids')]);
@@ -157,8 +157,12 @@ function time_(v) {
   return String(v || '');
 }
 
+function today_() {
+  return Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd');
+}
+
 function num_(v, label) {
-  const n = Number(String(v).replace(',', '.'));
+  const n = Number(String(v).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.'));
   if (v === '' || v === null || v === undefined || !isFinite(n)) throw new Error('Valeur invalide pour ' + label);
   return n;
 }

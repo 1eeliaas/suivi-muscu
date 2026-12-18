@@ -9,14 +9,14 @@ import { Steps } from "@/components/screens/steps";
 import { Poids } from "@/components/screens/poids";
 import { Progression } from "@/components/screens/progression";
 import { Seance } from "@/components/screens/seance";
-import { PinScreen } from "@/components/screens/pin";
+import { SetupScreen } from "@/components/screens/setup";
 import { Toast } from "@/components/ui/toast";
 
 function App() {
   const route = useRoute();
   const { status } = useData();
   if (route === null || status === "loading") return <div className="min-h-dvh" />;
-  if (status === "need-pin") return <PinScreen />;
+  if (status === "need-setup") return <SetupScreen />;
   return (
     <>
       {route === "" && <Accueil />}

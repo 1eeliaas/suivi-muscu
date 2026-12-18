@@ -4,9 +4,43 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { EMPTY_DATA, type Action, type Data } from "./types";
 
 const CACHE_KEY = "suivi:data";
-const PIN_KEY = "suivi:pin";
+const CONFIG_KEY = "suivi:config";
 
-type Status = "loading" | "ready" | "need-pin" | "error";
+/** Where the Google Apps Script lives, and the secret key it expects. Kept on the phone only. */
+export type Config = { url: string; key: string };
+
+type Status = "loading" | "ready" | "need-setup" | "error";
+
+function readConfig(): Config | null {
+  // A setup link (…/?url=…&key=…) fills the config once, then is removed from the address bar.
+  const q = new URLSearchParams(window.location.search);
+  if (q.get("url") && q.get("key")) {
+    const c = { url: q.get("url")!.trim(), key: q.get("key")!.trim() };
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(c));
+    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    return c;
+  }
+  try {
+    const c = JSON.parse(localStorage.getItem(CONFIG_KEY) ?? "null") as Config | null;
+    return c?.url && c?.key ? c : null;
+  } catch {
+    return null;
+  }
+}
+
+const DENIED = "Accès refusé";
+
+async function call(cfg: Config, action?: Action): Promise<{ ok: boolean; data?: Data; error?: string }> {
+  const res = action
+    ? await fetch(cfg.url, {
+        method: "POST",
+        // text/plain keeps this a "simple" request: Apps Script cannot answer CORS preflights.
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ ...action, token: cfg.key }),
+      })
+    : await fetch(`${cfg.url}${cfg.url.includes("?") ? "&" : "?"}token=${encodeURIComponent(cfg.key)}`, { cache: "no-store" });
+  return res.json();
+}
 
 type Store = {
   data: Data;
@@ -15,8 +49,9 @@ type Store = {
   saving: boolean;
   /** Sends a change to the Sheet; `optimistic` updates the screen right away. */
   act: (a: Action, optimistic?: (d: Data) => Data) => Promise<boolean>;
-  setPin: (pin: string) => void;
+  setConfig: (c: Config) => void;
   reload: () => void;
+  config: Config | null;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -26,7 +61,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<Status>("loading");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [pin, setPinState] = useState<string | null>(null);
+  const [cfg, setCfg] = useState<Config | null>(null);
   const [tick, setTick] = useState(0);
 
   const store = useCallback((d: Data) => {
@@ -38,10 +73,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // Show the cached copy instantly, then refresh from the Sheet.
   useEffect(() => {
-    const savedPin = localStorage.getItem(PIN_KEY) ?? "";
+    const c = readConfig();
     const cached = localStorage.getItem(CACHE_KEY);
     let hasCache = false;
-    if (cached) {
+    if (cached && c) {
       try {
         // Restoring from localStorage (an external store) after hydration is intended here.
         // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -50,20 +85,22 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         hasCache = true;
       } catch {}
     }
-    setPinState(savedPin);
+    setCfg(c);
+    if (!c) {
+      setStatus("need-setup");
+      return;
+    }
     let alive = true;
-    fetch("/api/data", { headers: { "x-pin": savedPin }, cache: "no-store" })
-      .then(async (res) => {
-        const json = await res.json().catch(() => null);
+    call(c)
+      .then((json) => {
         if (!alive) return;
-        if (res.status === 401) {
-          setStatus("need-pin");
-          return;
-        }
-        if (json?.ok) {
+        if (json?.ok && json.data) {
           store(json.data);
           setStatus("ready");
           setError(null);
+        } else if (json?.error === DENIED) {
+          setError(null);
+          setStatus("need-setup");
         } else {
           setError(json?.error ?? "Impossible de joindre le Sheet");
           if (!hasCache) setStatus("error");
@@ -71,7 +108,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {
         if (!alive) return;
-        setError("Pas de connexion");
+        setError("Impossible de joindre le Sheet");
         if (!hasCache) setStatus("error");
       });
     return () => {
@@ -85,19 +122,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       if (optimistic) setData(optimistic(data));
       setSaving(true);
       try {
-        const res = await fetch("/api/data", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-pin": pin ?? "" },
-          body: JSON.stringify(a),
-        });
-        const json = await res.json().catch(() => null);
-        if (res.status === 401) {
-          setStatus("need-pin");
+        if (!cfg) {
+          setStatus("need-setup");
           setData(before);
           return false;
         }
-        if (!json?.ok) {
-          setError(json?.error ?? "Enregistrement impossible");
+        const json = await call(cfg, a);
+        if (!json?.ok || !json.data) {
+          if (json?.error === DENIED) setStatus("need-setup");
+          else setError(json?.error ?? "Enregistrement impossible");
           setData(before);
           return false;
         }
@@ -112,11 +145,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         setSaving(false);
       }
     },
-    [data, pin, store],
+    [data, cfg, store],
   );
 
-  const setPin = useCallback((p: string) => {
-    localStorage.setItem(PIN_KEY, p);
+  const setConfig = useCallback((c: Config) => {
+    localStorage.setItem(CONFIG_KEY, JSON.stringify(c));
     setStatus("loading");
     setTick((t) => t + 1);
   }, []);
@@ -124,8 +157,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
   const value = useMemo(
-    () => ({ data, status, error, saving, act, setPin, reload }),
-    [data, status, error, saving, act, setPin, reload],
+    () => ({ data, status, error, saving, act, setConfig, reload, config: cfg }),
+    [data, status, error, saving, act, setConfig, reload, cfg],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
